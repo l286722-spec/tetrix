@@ -1,0 +1,977 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <!-- 모바일 뷰포트 설정: 주소창 변화(dvh) 및 터치 줌 방지 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>테트리스 (Tetris)</title>
+  <style>
+    /* Global Reset & Base Styles */
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden; /* 세로 스크롤 완전 방지 */
+      background-color: #121214;
+      color: #ffffff;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    /* 전체 애플리케이션 컨테이너 (모바일 세로 우선) */
+    .app-container {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      width: 100%;
+      max-width: 500px;
+      height: 100dvh;
+      margin: 0 auto;
+      padding: calc(8px + env(safe-area-inset-top)) 10px calc(8px + env(safe-area-inset-bottom)) 10px;
+    }
+
+    /* 정보 표시 영역 (점수, 줄, 레벨, 다음 블록) */
+    .status-bar {
+      display: flex;
+      flex-direction: row;
+      justify-content: space-between;
+      align-items: center;
+      width: 100%;
+      background: #1e1e24;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid #33333d;
+      flex-shrink: 0;
+    }
+
+    .info-group {
+      display: flex;
+      gap: 12px;
+    }
+
+    .info-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .info-label {
+      font-size: 11px;
+      color: #aaa;
+      margin-bottom: 2px;
+    }
+
+    .info-value {
+      font-size: 15px;
+      font-weight: bold;
+      color: #4cd137;
+    }
+
+    .next-container {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    #next-canvas {
+      background: #0d0d10;
+      border: 1px solid #333;
+      border-radius: 4px;
+    }
+
+    /* 메인 게임 영역 (Canvas wrapper) */
+    .game-area {
+      flex: 1;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      width: 100%;
+      min-height: 0; /* flex 자식 최소 높이 해제 */
+      position: relative;
+      margin: 4px 0;
+    }
+
+    #tetris-canvas {
+      background-color: #0d0d10;
+      border: 2px solid #33333d;
+      border-radius: 6px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+      touch-action: none;
+    }
+
+    /* 게임 오버 / 일시정지 오버레이 */
+    .overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(0, 0, 0, 0.85);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      border-radius: 6px;
+      z-index: 10;
+    }
+
+    .overlay.hidden {
+      display: none;
+    }
+
+    .overlay-title {
+      font-size: 24px;
+      font-weight: bold;
+      color: #e84118;
+      margin-bottom: 10px;
+    }
+
+    .overlay-msg {
+      font-size: 14px;
+      color: #ddd;
+      margin-bottom: 15px;
+    }
+
+    /* 컨트롤 영역 (모바일 전용) */
+    .controls-container {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex-shrink: 0;
+      touch-action: none;
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 6px;
+      width: 100%;
+    }
+
+    .btn {
+      flex: 1;
+      min-height: 44px; /* 최저 터치 높이 확보 */
+      max-height: 52px;
+      padding: 8px 0;
+      font-size: 14px;
+      font-weight: bold;
+      color: #ffffff;
+      background-color: #2f3640;
+      border: 1px solid #485460;
+      border-radius: 6px;
+      cursor: pointer;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      white-space: nowrap;
+      outline: none;
+      box-shadow: 0 3px 0 #1e272e;
+    }
+
+    .btn:active, .btn.active {
+      transform: translateY(2px);
+      box-shadow: 0 1px 0 #1e272e;
+      background-color: #3d4856;
+    }
+
+    /* 드롭 버튼 전용 */
+    .btn-drop {
+      background-color: #00a8ff;
+      border-color: #0097e6;
+      box-shadow: 0 3px 0 #0084c7;
+      font-size: 15px;
+    }
+    .btn-drop:active, .btn-drop.active {
+      background-color: #0097e6;
+      box-shadow: 0 1px 0 #0084c7;
+    }
+
+    /* 시스템 제어 버튼 전용 */
+    .btn-system {
+      background-color: #4b6584;
+      border-color: #3c6382;
+      box-shadow: 0 3px 0 #0a3d62;
+      font-size: 13px;
+    }
+    .btn-system:active, .btn-system.active {
+      background-color: #3c6382;
+      box-shadow: 0 1px 0 #0a3d62;
+    }
+    .btn-system.btn-start {
+      background-color: #44bd32;
+      border-color: #4cd137;
+      box-shadow: 0 3px 0 #2ed573;
+    }
+
+    /* PC 전용 키보드 안내 가이드 */
+    .pc-help {
+      display: none;
+      font-size: 11px;
+      color: #888;
+      text-align: center;
+      margin-top: 4px;
+    }
+
+    /* PC 가로 화면 (미디어 쿼리) */
+    @media (min-width: 768px) {
+      .app-container {
+        max-width: 800px;
+        flex-direction: row;
+        justify-content: center;
+        align-items: center;
+        gap: 30px;
+        padding: 20px;
+      }
+
+      .game-area {
+        flex: none;
+        height: auto;
+      }
+
+      .sidebar {
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+        width: 220px;
+      }
+
+      .status-bar {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 15px;
+        padding: 15px;
+      }
+
+      .info-group {
+        flex-direction: column;
+        gap: 12px;
+        width: 100%;
+      }
+
+      .info-item {
+        align-items: flex-start;
+      }
+
+      .info-value {
+        font-size: 20px;
+      }
+
+      .controls-container {
+        display: none; /* PC에서는 터치 버튼 숨김 */
+      }
+
+      .pc-help {
+        display: block; /* PC 안내문 표시 */
+        text-align: left;
+        line-height: 1.5;
+        background: #1e1e24;
+        padding: 10px;
+        border-radius: 6px;
+        border: 1px solid #333;
+      }
+
+      .btn-system-pc {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        width: 100%;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="app-container">
+    <!-- 게임 패널 (캔버스 영역) -->
+    <div class="game-area" id="game-area">
+      <canvas id="tetris-canvas"></canvas>
+      
+      <!-- 오버레이 화면 (게임오버/일시정지) -->
+      <div id="overlay" class="overlay hidden">
+        <div id="overlay-title" class="overlay-title">GAME OVER</div>
+        <div id="overlay-msg" class="overlay-msg">최종 점수: 0</div>
+      </div>
+    </div>
+
+    <!-- 사이드바 / 제어 영역 -->
+    <div class="sidebar">
+      <!-- 상태 정보 표시바 -->
+      <div class="status-bar">
+        <div class="info-group">
+          <div class="info-item">
+            <span class="info-label">SCORE</span>
+            <span id="score-val" class="info-value">0</span>
+          </div>
+          <div class="info-item">
+            <span class="info-label">LINES</span>
+            <span id="lines-val" class="info-value">0</span>
+          </div>
+          <div class="info-item">
+            <span class="info-label">LEVEL</span>
+            <span id="level-val" class="info-value">1</span>
+          </div>
+        </div>
+        <div class="next-container">
+          <span class="info-label">NEXT</span>
+          <canvas id="next-canvas" width="60" height="60"></canvas>
+        </div>
+      </div>
+
+      <!-- PC 전용 안내문 -->
+      <div class="pc-help">
+        <strong>[PC 조작 안내]</strong><br>
+        ← / → : 좌우 이동<br>
+        ↑ : 회전 | ↓ : 한 칸 내리기<br>
+        Space : 바로 내리기 (Hard Drop)<br>
+        P : 일시정지 / 해제
+      </div>
+
+      <!-- PC 전용 시스템 버튼 (가로 화면 시 활용) -->
+      <div class="btn-system-pc" style="display: none;" id="pc-buttons">
+        <button class="btn btn-system btn-start" id="pc-btn-start">게임 시작</button>
+        <button class="btn btn-system" id="pc-btn-pause">일시 정지</button>
+        <button class="btn btn-system" id="pc-btn-restart">다시 시작</button>
+      </div>
+
+      <!-- 모바일 조작 컨트롤 영역 -->
+      <div class="controls-container" id="mobile-controls">
+        <!-- 첫 번째 줄: 이동 및 회전 -->
+        <div class="btn-row">
+          <button class="btn" id="btn-left">◀ 이동</button>
+          <button class="btn" id="btn-down">▼ 내리기</button>
+          <button class="btn" id="btn-rotate">↻ 회전</button>
+          <button class="btn" id="btn-right">이동 ▶</button>
+        </div>
+        <!-- 두 번째 줄: 바로 내리기 -->
+        <div class="btn-row">
+          <button class="btn btn-drop" id="btn-drop">⚡ 바로 내리기 (HARD DROP)</button>
+        </div>
+        <!-- 세 번째 줄: 시스템 제어 -->
+        <div class="btn-row">
+          <button class="btn btn-system btn-start" id="btn-start">시작</button>
+          <button class="btn btn-system" id="btn-pause">일시정지</button>
+          <button class="btn btn-system" id="btn-restart">다시시작</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* ==========================================
+       1. 상수 및 초기 설정
+       ========================================== */
+    const COLS = 10;
+    const ROWS = 20;
+    
+    // 테트리스 7개 블록 (7-Bag 테트로미노) 색상 규격
+    const COLORS = [
+      null,
+      '#00f0f0', // 1: I (청록)
+      '#0000f0', // 2: J (파랑)
+      '#f0a000', // 3: L (주황)
+      '#f0f000', // 4: O (노랑)
+      '#00f000', // 5: S (초록)
+      '#a000f0', // 6: T (보라)
+      '#f00000'  // 7: Z (빨강)
+    ];
+
+    // 블록 모양 정의 (4x4, 3x3 회전 행렬)
+    const SHAPES = [
+      [],
+      [[0,0,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]], // I
+      [[2,0,0],[2,2,2],[0,0,0]],                // J
+      [[0,0,3],[3,3,3],[0,0,0]],                // L
+      [[4,4],[4,4]],                            // O
+      [[0,5,5],[5,5,0],[0,0,0]],                // S
+      [[0,6,0],[6,6,6],[0,0,0]],                // T
+      [[7,7,0],[0,7,7],[0,0,0]]                 // Z
+    ];
+
+    /* ==========================================
+       2. 게임 상태 변수
+       ========================================== */
+    let canvas, ctx;
+    let nextCanvas, nextCtx;
+    let grid = [];
+    let blockSize = 0;
+
+    let currentPiece = null;
+    let nextPiece = null;
+
+    let score = 0;
+    let lines = 0;
+    let level = 1;
+
+    let isGameOver = false;
+    let isPaused = false;
+    let isGameStarted = false;
+
+    let dropCounter = 0;
+    let dropInterval = 1000; // 초기 내림 속도 (1초)
+    let lastTime = 0;
+    let animationFrameId = null;
+
+    // 연속 터치 입력을 위한 반복 타이머 관리
+    const touchTimers = {};
+
+    /* ==========================================
+       3. 초기화 및 리사이즈 처리
+       ========================================== */
+    window.addEventListener('DOMContentLoaded', () => {
+      canvas = document.getElementById('tetris-canvas');
+      ctx = canvas.getContext('2d');
+      nextCanvas = document.getElementById('next-canvas');
+      nextCtx = nextCanvas.getContext('2d');
+
+      // PC 조작버튼 분기 처리
+      if (window.innerWidth >= 768) {
+        document.getElementById('pc-buttons').style.display = 'flex';
+      }
+
+      resizeCanvas();
+      window.addEventListener('resize', resizeCanvas);
+      window.addEventListener('orientationchange', () => setTimeout(resizeCanvas, 200));
+
+      initGrid();
+      bindEvents();
+      drawEmptyBoard();
+    });
+
+    // 화면 해상도 및 디바이스 비율에 맞춘 캔버스 자동 리사이징
+    function resizeCanvas() {
+      const gameArea = document.getElementById('game-area');
+      const availableWidth = gameArea.clientWidth;
+      const availableHeight = gameArea.clientHeight;
+
+      // 10:20 (1:2) 비율 유지하면서 영역 내 최대화
+      let calcWidth = availableHeight / 2;
+      let calcHeight = availableHeight;
+
+      if (calcWidth > availableWidth) {
+        calcWidth = availableWidth;
+        calcHeight = availableWidth * 2;
+      }
+
+      canvas.width = Math.floor(calcWidth);
+      canvas.height = Math.floor(calcHeight);
+      blockSize = canvas.width / COLS;
+
+      if (isGameStarted) {
+        render();
+      } else {
+        drawEmptyBoard();
+      }
+    }
+
+    // 빈 게임판 배열 초기화 (20x10)
+    function initGrid() {
+      grid = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
+    }
+
+    function drawEmptyBoard() {
+      ctx.fillStyle = '#0d0d10';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      drawGridLines();
+    }
+
+    /* ==========================================
+       4. 핵심 게임 로직 (엔진)
+       ========================================== */
+    function startGame() {
+      if (animationFrameId) cancelAnimationFrame(animationFrameId);
+
+      initGrid();
+      score = 0;
+      lines = 0;
+      level = 1;
+      dropInterval = 1000;
+      isGameOver = false;
+      isPaused = false;
+      isGameStarted = true;
+
+      updateUI();
+      hideOverlay();
+
+      nextPiece = getRandomPiece();
+      spawnPiece();
+
+      lastTime = performance.now();
+      dropCounter = 0;
+      animationFrameId = requestAnimationFrame(gameLoop);
+    }
+
+    function pauseGame() {
+      if (!isGameStarted || isGameOver) return;
+      isPaused = !isPaused;
+      if (isPaused) {
+        showOverlay('PAUSED', '게임을 일시정지했습니다.');
+      } else {
+        hideOverlay();
+        lastTime = performance.now();
+        animationFrameId = requestAnimationFrame(gameLoop);
+      }
+    }
+
+    function restartGame() {
+      startGame();
+    }
+
+    function gameOver() {
+      isGameOver = true;
+      isGameStarted = false;
+      showOverlay('GAME OVER', `최종 점수: ${score.toLocaleString()}`);
+    }
+
+    // 메인 루프 (Delta Time 기반 블록 하강)
+    function gameLoop(time = 0) {
+      if (!isGameStarted || isPaused || isGameOver) return;
+
+      const deltaTime = time - lastTime;
+      lastTime = time;
+      dropCounter += deltaTime;
+
+      if (dropCounter > dropInterval) {
+        moveDown();
+      }
+
+      render();
+      animationFrameId = requestAnimationFrame(gameLoop);
+    }
+
+    // 무작위 블록 생성기 (7-Bag 기본 충실)
+    function getRandomPiece() {
+      const typeId = Math.floor(Math.random() * 7) + 1;
+      const shape = SHAPES[typeId];
+      return {
+        typeId: typeId,
+        shape: shape,
+        x: Math.floor((COLS - shape[0].length) / 2),
+        y: 0
+      };
+    }
+
+    function spawnPiece() {
+      currentPiece = nextPiece;
+      nextPiece = getRandomPiece();
+      drawNextPiece();
+
+      // 시작 직후 충돌 검사 -> 게임 오버 판정
+      if (checkCollision(currentPiece.shape, currentPiece.x, currentPiece.y)) {
+        gameOver();
+      }
+    }
+
+    /* ==========================================
+       5. 블록 조작 및 충돌 계산
+       ========================================== */
+    function checkCollision(shape, offsetX, offsetY) {
+      for (let r = 0; r < shape.length; r++) {
+        for (let c = 0; c < shape[r].length; c++) {
+          if (shape[r][c] !== 0) {
+            const newX = offsetX + c;
+            const newY = offsetY + r;
+
+            if (newX < 0 || newX >= COLS || newY >= ROWS) {
+              return true; // 벽 또는 바닥 충돌
+            }
+            if (newY >= 0 && grid[newY][newX] !== 0) {
+              return true; // 다른 블록과 충돌
+            }
+          }
+        }
+      }
+      return false;
+    }
+
+    function moveLeft() {
+      if (!canControl()) return;
+      if (!checkCollision(currentPiece.shape, currentPiece.x - 1, currentPiece.y)) {
+        currentPiece.x--;
+        render();
+      }
+    }
+
+    function moveRight() {
+      if (!canControl()) return;
+      if (!checkCollision(currentPiece.shape, currentPiece.x + 1, currentPiece.y)) {
+        currentPiece.x++;
+        render();
+      }
+    }
+
+    function moveDown() {
+      if (!canControl()) return;
+      if (!checkCollision(currentPiece.shape, currentPiece.x, currentPiece.y + 1)) {
+        currentPiece.y++;
+        dropCounter = 0;
+      } else {
+        lockPiece();
+      }
+      render();
+    }
+
+    function hardDrop() {
+      if (!canControl()) return;
+      while (!checkCollision(currentPiece.shape, currentPiece.x, currentPiece.y + 1)) {
+        currentPiece.y++;
+        score += 2; // 하드 드롭 보너스 점수
+      }
+      lockPiece();
+      render();
+    }
+
+    function rotate() {
+      if (!canControl()) return;
+      const shape = currentPiece.shape;
+      const N = shape.length;
+      // 시계 방향 회전 Matrix 계산
+      const rotated = shape.map((row, i) =>
+        row.map((val, j) => shape[N - 1 - j][i])
+      );
+
+      // 일반 회전 및 간단한 벽밀기(Wall Kick) 처리
+      let offset = 0;
+      if (!checkCollision(rotated, currentPiece.x, currentPiece.y)) {
+        currentPiece.shape = rotated;
+      } else {
+        // 오른쪽 벽 교정
+        if (!checkCollision(rotated, currentPiece.x - 1, currentPiece.y)) {
+          currentPiece.x -= 1;
+          currentPiece.shape = rotated;
+        } 
+        // 왼쪽 벽 교정
+        else if (!checkCollision(rotated, currentPiece.x + 1, currentPiece.y)) {
+          currentPiece.x += 1;
+          currentPiece.shape = rotated;
+        }
+      }
+      render();
+    }
+
+    // 고스트 블록(그림자) Y 위치 계산
+    function getGhostPosition() {
+      if (!currentPiece) return 0;
+      let ghostY = currentPiece.y;
+      while (!checkCollision(currentPiece.shape, currentPiece.x, ghostY + 1)) {
+        ghostY++;
+      }
+      return ghostY;
+    }
+
+    // 블록 고정 및 라인 클리어 판정
+    function lockPiece() {
+      const shape = currentPiece.shape;
+      for (let r = 0; r < shape.length; r++) {
+        for (let c = 0; c < shape[r].length; c++) {
+          if (shape[r][c] !== 0) {
+            const gridY = currentPiece.y + r;
+            const gridX = currentPiece.x + c;
+            if (gridY >= 0) {
+              grid[gridY][gridX] = currentPiece.typeId;
+            }
+          }
+        }
+      }
+
+      clearLines();
+      spawnPiece();
+    }
+
+    // 완성된 줄 삭제 및 점수 계산
+    function clearLines() {
+      let linesCleared = 0;
+
+      for (let r = ROWS - 1; r >= 0; r--) {
+        if (grid[r].every(cell => cell !== 0)) {
+          grid.splice(r, 1);
+          grid.unshift(Array(COLS).fill(0));
+          linesCleared++;
+          r++; // 줄이 내려왔으므로 인덱스 재검사
+        }
+      }
+
+      if (linesCleared > 0) {
+        // 테트리스 점수 공식 (1줄: 100, 2줄: 300, 3줄: 500, 4줄: 800)
+        const lineScores = [0, 100, 300, 500, 800];
+        score += (lineScores[linesCleared] || 1000) * level;
+        lines += linesCleared;
+
+        // 10줄마다 레벨 업 & 속도 증가
+        const newLevel = Math.floor(lines / 10) + 1;
+        if (newLevel > level) {
+          level = newLevel;
+          // 레벨에 따른 속도 공식 (최소 100ms까지 빨라짐)
+          dropInterval = Math.max(100, 1000 - (level - 1) * 90);
+        }
+
+        updateUI();
+      }
+    }
+
+    function canControl() {
+      return isGameStarted && !isPaused && !isGameOver && currentPiece;
+    }
+
+    /* ==========================================
+       6. 렌더링 (화면 그리기)
+       ========================================== */
+    function render() {
+      // 배경 지우기
+      ctx.fillStyle = '#0d0d10';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      drawGridLines();
+      drawBoard();
+
+      if (canControl()) {
+        drawGhostPiece();
+        drawPiece(currentPiece.shape, currentPiece.x, currentPiece.y, COLORS[currentPiece.typeId]);
+      }
+    }
+
+    // 가이드 격자선 그리기
+    function drawGridLines() {
+      ctx.strokeStyle = '#1a1a22';
+      ctx.lineWidth = 1;
+
+      for (let r = 0; r <= ROWS; r++) {
+        ctx.beginPath();
+        ctx.moveTo(0, r * blockSize);
+        ctx.lineTo(canvas.width, r * blockSize);
+        ctx.stroke();
+      }
+      for (let c = 0; c <= COLS; c++) {
+        ctx.beginPath();
+        ctx.moveTo(c * blockSize, 0);
+        ctx.lineTo(c * blockSize, canvas.height);
+        ctx.stroke();
+      }
+    }
+
+    // 고정된 테트리스 블록들 그리기
+    function drawBoard() {
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          if (grid[r][c] !== 0) {
+            drawBlock(ctx, c * blockSize, r * blockSize, COLORS[grid[r][c]]);
+          }
+        }
+      }
+    }
+
+    // 현재 조작 중인 블록 그리기
+    function drawPiece(shape, offsetX, offsetY, color) {
+      for (let r = 0; r < shape.length; r++) {
+        for (let c = 0; c < shape[r].length; c++) {
+          if (shape[r][c] !== 0) {
+            const x = (offsetX + c) * blockSize;
+            const y = (offsetY + r) * blockSize;
+            drawBlock(ctx, x, y, color);
+          }
+        }
+      }
+    }
+
+    // 낙하 위치 예측 (고스트 블록) 그리기
+    function drawGhostPiece() {
+      const ghostY = getGhostPosition();
+      const shape = currentPiece.shape;
+      const color = COLORS[currentPiece.typeId];
+
+      for (let r = 0; r < shape.length; r++) {
+        for (let c = 0; c < shape[r].length; c++) {
+          if (shape[r][c] !== 0) {
+            const x = (currentPiece.x + c) * blockSize;
+            const y = (ghostY + r) * blockSize;
+            
+            // 반투명한 외각선 블록 스타일
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+            ctx.fillRect(x, y, blockSize, blockSize);
+            ctx.strokeStyle = color;
+            ctx.globalAlpha = 0.4;
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(x + 1, y + 1, blockSize - 2, blockSize - 2);
+            ctx.globalAlpha = 1.0;
+          }
+        }
+      }
+    }
+
+    // 단일 블록 입체 그리기 (입체감 유지를 위해 하이라이트/그림자 추가)
+    function drawBlock(targetCtx, x, y, color) {
+      targetCtx.fillStyle = color;
+      targetCtx.fillRect(x, y, blockSize, blockSize);
+
+      // 밝은 상단/좌측 테두리
+      targetCtx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+      targetCtx.fillRect(x, y, blockSize, 2);
+      targetCtx.fillRect(x, y, 2, blockSize);
+
+      // 어두운 하단/우측 테두리
+      targetCtx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+      targetCtx.fillRect(x, y + blockSize - 2, blockSize, 2);
+      targetCtx.fillRect(x + blockSize - 2, y, 2, blockSize);
+    }
+
+    // 다음 블록 미니 캔버스 그리기
+    function drawNextPiece() {
+      nextCtx.clearRect(0, 0, nextCanvas.width, nextCanvas.height);
+      if (!nextPiece) return;
+
+      const shape = nextPiece.shape;
+      const cellSize = 12;
+      const offsetX = (nextCanvas.width - shape[0].length * cellSize) / 2;
+      const offsetY = (nextCanvas.height - shape.length * cellSize) / 2;
+
+      for (let r = 0; r < shape.length; r++) {
+        for (let c = 0; c < shape[r].length; c++) {
+          if (shape[r][c] !== 0) {
+            const x = offsetX + c * cellSize;
+            const y = offsetY + r * cellSize;
+            nextCtx.fillStyle = COLORS[nextPiece.typeId];
+            nextCtx.fillRect(x, y, cellSize - 1, cellSize - 1);
+          }
+        }
+      }
+    }
+
+    /* ==========================================
+       7. UI 및 이벤트 처리 (키보드 & 터치 컨트롤)
+       ========================================== */
+    function updateUI() {
+      document.getElementById('score-val').innerText = score.toLocaleString();
+      document.getElementById('lines-val').innerText = lines;
+      document.getElementById('level-val').innerText = level;
+    }
+
+    function showOverlay(title, msg) {
+      document.getElementById('overlay-title').innerText = title;
+      document.getElementById('overlay-msg').innerText = msg;
+      document.getElementById('overlay').classList.remove('hidden');
+    }
+
+    function hideOverlay() {
+      document.getElementById('overlay').classList.add('hidden');
+    }
+
+    function bindEvents() {
+      // 키보드 조작 (PC) - 스크롤 방지 포함
+      window.addEventListener('keydown', (e) => {
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) {
+          e.preventDefault(); // 웹페이지 스크롤 방지
+        }
+
+        if (e.key === 'p' || e.key === 'P' || e.key === 'ㅔ') {
+          pauseGame();
+          return;
+        }
+
+        if (!canControl()) return;
+
+        switch (e.key) {
+          case 'ArrowLeft': moveLeft(); break;
+          case 'ArrowRight': moveRight(); break;
+          case 'ArrowDown': moveDown(); score += 1; break;
+          case 'ArrowUp': rotate(); break;
+          case ' ': hardDrop(); break;
+        }
+      });
+
+      // 모바일 조작 버튼 등록 (연속 터치 지원)
+      setupRepeatButton('btn-left', moveLeft);
+      setupRepeatButton('btn-right', moveRight);
+      setupRepeatButton('btn-down', () => { moveDown(); score += 1; });
+      
+      // 단발성 터치 버튼
+      setupSingleButton('btn-rotate', rotate);
+      setupSingleButton('btn-drop', hardDrop);
+
+      // 시스템 버튼
+      const startBtns = ['btn-start', 'pc-btn-start'];
+      const pauseBtns = ['btn-pause', 'pc-btn-pause'];
+      const restartBtns = ['btn-restart', 'pc-btn-restart'];
+
+      startBtns.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('click', () => {
+          if (!isGameStarted) startGame();
+        });
+      });
+
+      pauseBtns.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('click', pauseGame);
+      });
+
+      restartBtns.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('click', restartGame);
+      });
+    }
+
+    // 모바일 길게 누르기(연속 동작) 핸들러
+    function setupRepeatButton(buttonId, action) {
+      const btn = document.getElementById(buttonId);
+      if (!btn) return;
+
+      const startAction = (e) => {
+        e.preventDefault();
+        if (!canControl()) return;
+        btn.classList.add('active');
+
+        action(); // 즉시 1회 실행
+
+        // 초기 지연 후 연속 실행 (DAS: Delayed Auto Shift)
+        clearInterval(touchTimers[buttonId]);
+        clearTimeout(touchTimers[buttonId + '_timeout']);
+
+        touchTimers[buttonId + '_timeout'] = setTimeout(() => {
+          touchTimers[buttonId] = setInterval(() => {
+            if (canControl()) action();
+          }, 60); // 연속 이동 속도 (60ms)
+        }, 200); // 길게 누르기 인식 지연시간 (200ms)
+      };
+
+      const stopAction = (e) => {
+        if (e) e.preventDefault();
+        btn.classList.remove('active');
+        clearTimeout(touchTimers[buttonId + '_timeout']);
+        clearInterval(touchTimers[buttonId]);
+      };
+
+      btn.addEventListener('touchstart', startAction, { passive: false });
+      btn.addEventListener('touchend', stopAction, { passive: false });
+      btn.addEventListener('touchcancel', stopAction, { passive: false });
+      btn.addEventListener('mousedown', startAction);
+      btn.addEventListener('mouseup', stopAction);
+      btn.addEventListener('mouseleave', stopAction);
+    }
+
+    // 단일 누름 핸들러
+    function setupSingleButton(buttonId, action) {
+      const btn = document.getElementById(buttonId);
+      if (!btn) return;
+
+      const trigger = (e) => {
+        e.preventDefault();
+        if (canControl()) action();
+      };
+
+      btn.addEventListener('touchstart', trigger, { passive: false });
+      btn.addEventListener('click', (e) => {
+        // touchstart 처리 후 발생되는 중복 click 방지
+        if (e.detail !== 0) trigger(e);
+      });
+    }
+  </script>
+</body>
+</html>
